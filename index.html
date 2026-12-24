@@ -4313,13 +4313,19 @@ const P21=(()=>{
     await rx.startNotifications();
     tx=await s.getCharacteristic(U("ff02"));await nap(150);
   }
-  // 20 bytes at a time with a short gap is the rate the notes report as printing reliably without flow control.
+  // Apple's Bluetooth silently loses many small unconfirmed packets but delivers fewer large ones, so send the largest that gets through.
+  let size=20;
   async function send(a,gap){
-    for(let i=0;i<a.length;i+=20){
-      const p=a.slice(i,i+20);
+    for(let i=0;i<a.length;i+=size){
+      const p=a.slice(i,i+size);
       if(tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(p);else await tx.writeValue(p);
       await nap(gap);
     }
+  }
+  // One packet of blank lines ending in a question: an answer proves that packets of this size arrive whole.
+  async function fits(n){
+    size=n;const q="CONFIG?\r\n", a=await ask("\r\n".repeat((n-q.length)>>1)+"CONFIG?",9,900);
+    console.log("P21 packets of "+n+(a?" arrive":" don't arrive"));return!!a;
   }
   // Every command, status checks included, must end with a line break: the printer acts only when it sees one.
   async function ask(cmd,n,ms=1500){
@@ -4334,7 +4340,11 @@ const P21=(()=>{
     say("Choose your printer if asked. Connecting…");
     await open(o.all);
     say("Checking the printer…");
-    if(!await ask("CONFIG?",9)&&!await ask("CONFIG?",9)){off();throw new Error("RP: I connected, but the P21 isn't answering. Close the Nelko app, turn the P21 off and on, then tap Print again.")}
+    size=20;
+    let alive=await ask("CONFIG?",9);            // a label cut off earlier can leave it waiting for picture data: feed it blanks until it answers
+    for(let i=0;i<8&&!alive;i++){console.log("P21 clearing leftovers");await send(txt("\r\n".repeat(500)),30);await nap(200);alive=await ask("CONFIG?",9,900)}
+    if(!alive){off();throw new Error("RP: I connected, but the P21 isn't answering. Close the Nelko app, turn the P21 off and on, then tap Print again.")}
+    for(const n of [182,120,60,20])if(await fits(n))break;
     const roll=await ask("\x1b!o",16);           // the tag inside the roll: byte 11 = length, 13 = width, in mm. Also wakes a paused printer.
     if(roll&&roll[11]>=10&&roll[11]<=120&&roll[13]>=8&&roll[13]<=25){
       const real=roll[13]+"x"+roll[11];
@@ -4347,15 +4357,17 @@ const P21=(()=>{
     const [mmw,mml]=o.size.split("x"), dots=b.data.map(v=>~v&255);     // this printer uses 0 for black
     const head=txt(`\r\nSIZE ${mmw} mm,${mml} mm\r\nGAP 5 mm,0 mm\r\nDIRECTION 1,1\r\nDENSITY ${[5,9,12,14,15][o.dark-1]}\r\nCLS\r\nBITMAP 0,0,${b.bpr},${b.h},1,`), tail=txt(`\r\nPRINT ${o.copies}\r\n`);
     const all=new Uint8Array(head.length+dots.length+tail.length);all.set(head);all.set(dots,head.length);all.set(tail,head.length+dots.length);
-    say("Sending the label…");await send(all,o.slow?30:12);
-    console.log("P21 sent "+all.length+" bytes");
+    say("Sending the label…");await send(all,o.slow?80:size>100?25:size>20?20:30);
+    console.log("P21 sent "+all.length+" bytes in packets of "+size);await nap(400);
+    const first=await status();if(BAD[first])throw new Error("RP: "+BAD[first]);
     say("Printing…");
-    let calm=0,heard=0;                          // wait until it reports ready twice, so a jam or an empty roll is noticed
+    let calm=0,heard=first===null?0:1;                          // wait until it reports ready twice, so a jam or an empty roll is noticed
     for(let i=0;i<14+o.copies*3&&calm<2;i++){
       await nap(700);const s=await status();
       if(BAD[s])throw new Error("RP: "+BAD[s]);
       if(s!==null)heard++;calm=s===0?calm+1:0;
     }
+    if(first===null&&heard)throw new Error("RP: Part of the label may have been lost on the way. If nothing came out, turn on Send slowly in Printer settings, then tap Print again.");
     if(!heard)throw new Error("RP: I sent the label, but the P21 stopped answering. If nothing came out, turn it off and on and try again.");
     return{};
   }
@@ -4401,7 +4413,7 @@ $("print").onclick=async()=>{
 const bt=!!navigator.bluetooth, apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 $("bt").hidden=!bt;$("nobt").hidden=bt;
 if(!bt&&!apple){$("bluefy").hidden=true;$("nobt").querySelector("small").textContent="This browser can't use Bluetooth printers. Use Chrome or Edge on a computer, or Bluefy on an iPhone or iPad.";}
-console.log("Label page 3.1, Bluetooth "+(bt?"available":"not available")+", "+navigator.userAgent);
+console.log("Label page 3.2, Bluetooth "+(bt?"available":"not available")+", "+navigator.userAgent);
 const load=()=>{const r=readLink(location.hash);if(r){nofile();S=r}else if(!S.t&&!S.q&&!S.k){S.t="!Your label\nType below to change it";const l=store("labels.printer");if(P[l])S.r=l;if(store("labels.p21"))S.s=store("labels.p21")}show()};
 addEventListener("hashchange",load);recent();load();
 }
