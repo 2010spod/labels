@@ -4298,7 +4298,7 @@ const P21=(()=>{
   const U=x=>`0000${x}-0000-1000-8000-00805f9b34fb`, nap=ms=>new Promise(r=>setTimeout(r,ms)), txt=s=>new TextEncoder().encode(s);
   const BAD={1:"The P21's lid is open. Close it, then tap Print again.",3:"The P21 reports a paper problem. Reseat the roll, then tap Print again.",4:"The P21 has no labels loaded, or the roll needs reseating.",36:"The P21 is out of labels.",48:"The P21's battery is low. Charge it, then tap Print again.",128:"The P21 is too hot. Let it cool for a few minutes.",144:"The P21 has no power. Charge it, then tap Print again."};
   const hex=a=>[...a].map(b=>b.toString(16).padStart(2,"0")).join(" ");
-  let dev=null, tx=null, heard=null;
+  let dev=null, tx=null, got=[], wake=null;
   async function open(all){
     if(tx&&dev&&dev.gatt.connected)return;
     tx=null;
@@ -4309,7 +4309,7 @@ const P21=(()=>{
     const g=await dev.gatt.connect();
     let s;try{s=await g.getPrimaryService(U("ff00"))}catch(e){console.log("P21 no ff00: "+(e&&e.message));off();throw new Error("RP: I connected, but that device doesn't look like the P21. Tap Print and choose another.")}
     const rx=await s.getCharacteristic(U("ff01"));
-    rx.addEventListener("characteristicvaluechanged",e=>{const v=e.target.value,a=new Uint8Array(v.buffer,v.byteOffset,v.byteLength).slice();console.log("P21 says "+hex(a));if(heard)heard(a)});
+    rx.addEventListener("characteristicvaluechanged",e=>{const v=e.target.value,a=new Uint8Array(v.buffer,v.byteOffset,v.byteLength).slice();console.log("P21 says "+hex(a));got.push(...a);if(wake)wake()});
     await rx.startNotifications();
     tx=await s.getCharacteristic(U("ff02"));await nap(150);
   }
@@ -4321,35 +4321,42 @@ const P21=(()=>{
       await nap(gap);
     }
   }
-  function ask(cmd,ms=1200){
-    return new Promise(async(res,rej)=>{
-      const t=setTimeout(()=>{heard=null;res(null)},ms);
-      heard=a=>{clearTimeout(t);heard=null;res(a)};
-      try{await send(new Uint8Array(cmd),5)}catch(e){clearTimeout(t);heard=null;rej(e)}
-    });
+  // Every command, status checks included, must end with a line break: the printer acts only when it sees one.
+  async function ask(cmd,n,ms=1500){
+    got=[];await send(txt(cmd+"\r\n"),12);
+    const end=Date.now()+ms;
+    while(got.length<n&&Date.now()<end){await new Promise(r=>{wake=r;setTimeout(r,60)});wake=null}
+    if(got.length<n)console.log("P21 gave no full answer to "+JSON.stringify(cmd)+" ("+got.length+" of "+n+" bytes)");
+    return got.length>=n?got.slice():null;
   }
-  const status=async()=>{const a=await ask([27,33,63]);return a&&a.length?a[0]:null};
+  const status=async()=>{const a=await ask("\x1b!?",1);return a?a[0]:null};
   async function print(b,o,say){
     say("Choose your printer if asked. Connecting…");
     await open(o.all);
     say("Checking the printer…");
-    const roll=await ask([27,33,111]);           // the tag inside the roll: byte 11 = length, 13 = width, in mm
-    if(roll&&roll.length>=14&&roll[11]>=10&&roll[13]>=8){
+    if(!await ask("CONFIG?",9)&&!await ask("CONFIG?",9)){off();throw new Error("RP: I connected, but the P21 isn't answering. Close the Nelko app, turn the P21 off and on, then tap Print again.")}
+    const roll=await ask("\x1b!o",16);           // the tag inside the roll: byte 11 = length, 13 = width, in mm. Also wakes a paused printer.
+    if(roll&&roll[11]>=10&&roll[11]<=120&&roll[13]>=8&&roll[13]<=25){
       const real=roll[13]+"x"+roll[11];
       if(real!==o.size)return{size:real};
     }
-    const st=await status();if(BAD[st])throw new Error("RP: "+BAD[st]);
+    let st=null;
+    for(let i=0;i<8;i++){st=await status();if(st===0||BAD[st])break;await nap(500)}
+    if(BAD[st])throw new Error("RP: "+BAD[st]);
+    if(st!==0)throw new Error("RP: The P21 isn't ready (code "+(st===null?"none":st)+"). Turn it off and on, then tap Print again.");
     const [mmw,mml]=o.size.split("x"), dots=b.data.map(v=>~v&255);     // this printer uses 0 for black
-    const head=txt(`SIZE ${mmw} mm,${mml} mm\r\nGAP 5 mm,0 mm\r\nDIRECTION 1,1\r\nDENSITY ${[3,6,10,13,15][o.dark-1]}\r\nCLS\r\nBITMAP 0,0,${b.bpr},${b.h},1,`), tail=txt(`\r\nPRINT ${o.copies}\r\n`);
+    const head=txt(`\r\nSIZE ${mmw} mm,${mml} mm\r\nGAP 5 mm,0 mm\r\nDIRECTION 1,1\r\nDENSITY ${[5,9,12,14,15][o.dark-1]}\r\nCLS\r\nBITMAP 0,0,${b.bpr},${b.h},1,`), tail=txt(`\r\nPRINT ${o.copies}\r\n`);
     const all=new Uint8Array(head.length+dots.length+tail.length);all.set(head);all.set(dots,head.length);all.set(tail,head.length+dots.length);
     say("Sending the label…");await send(all,o.slow?30:12);
     console.log("P21 sent "+all.length+" bytes");
     say("Printing…");
-    for(let i=0,calm=0;i<20+o.copies*4;i++){     // wait until it reports ready twice, so a jam or an empty roll is noticed
+    let calm=0,heard=0;                          // wait until it reports ready twice, so a jam or an empty roll is noticed
+    for(let i=0;i<14+o.copies*3&&calm<2;i++){
       await nap(700);const s=await status();
       if(BAD[s])throw new Error("RP: "+BAD[s]);
-      calm=s===0||s===null?calm+1:0;if(calm>1)break;
+      if(s!==null)heard++;calm=s===0?calm+1:0;
     }
+    if(!heard)throw new Error("RP: I sent the label, but the P21 stopped answering. If nothing came out, turn it off and on and try again.");
     return{};
   }
   function off(){try{if(dev&&dev.gatt.connected)dev.gatt.disconnect()}catch(e){}tx=dev=null}
@@ -4376,7 +4383,7 @@ $("print").onclick=async()=>{
     if(S.r==="p21"){
       const sent=await P21.print(bits(),{size:S.s,copies:n,dark:S.d,all:$("all").checked,slow:$("sl").checked},say);
       if(sent.size){S.s=sent.size;store("labels.p21",S.s);show();say("The roll in the P21 is "+show_(S.s)+", so I changed the size. Check the label, then tap Print again.","bad")}
-      else{keep();say(n>1?n+" labels printed.":"Label printed.","good")}
+      else{keep();say((n>1?n+" labels":"Label")+" sent, and the P21 says it's ready for the next one.","good")}
       busy=false;$("print").disabled=false;return;
     }
     if(S.r==="rp425"){
@@ -4394,7 +4401,7 @@ $("print").onclick=async()=>{
 const bt=!!navigator.bluetooth, apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 $("bt").hidden=!bt;$("nobt").hidden=bt;
 if(!bt&&!apple){$("bluefy").hidden=true;$("nobt").querySelector("small").textContent="This browser can't use Bluetooth printers. Use Chrome or Edge on a computer, or Bluefy on an iPhone or iPad.";}
-console.log("Label page 3.0, Bluetooth "+(bt?"available":"not available")+", "+navigator.userAgent);
+console.log("Label page 3.1, Bluetooth "+(bt?"available":"not available")+", "+navigator.userAgent);
 const load=()=>{const r=readLink(location.hash);if(r){nofile();S=r}else if(!S.t&&!S.q&&!S.k){S.t="!Your label\nType below to change it";const l=store("labels.printer");if(P[l])S.r=l;if(store("labels.p21"))S.s=store("labels.p21")}show()};
 addEventListener("hashchange",load);recent();load();
 }
