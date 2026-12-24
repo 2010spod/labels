@@ -1,9 +1,10 @@
 # Label printer
 
-A single web page that prints labels over Bluetooth, straight from the browser, on two printers:
+A single web page that prints labels over Bluetooth, straight from the browser, on three printers:
 
 - **Niimbot B2 Pro:** 50 x 30 mm labels
 - **Rongta RP425:** 4 x 6 in labels
+- **Nelko P21:** 14 x 40 mm labels and other P21 rolls
 
 - **iPhone or iPad:** open the page in the free Bluefy browser (Safari has no Bluetooth). In Safari, the page offers an "Open in Bluefy" button.
 - **Computer:** open it in Chrome or Edge.
@@ -17,6 +18,7 @@ The page loads only its own files and contacts no other server. Label contents s
 | Part | Meaning |
 |---|---|
 | `p=rp425` | Print on the RP425, 4 x 6 in. Leave it out for the B2 Pro. |
+| `p=p21` | Print on the Nelko P21. The size defaults to 14 x 40 mm; set another roll with `s=14x50` (width x length in mm). |
 | `o=w` | Wide layout, 6 x 4 in (RP425 only) |
 | `t` | Text. Separate lines with a pipe or `%0A`. Start a line with `!`, `!!` or `!!!` for bigger text. A line of `---` draws a divider. Text sizes itself to fit. |
 | `b=1` | Border |
@@ -35,3 +37,4 @@ Percent-encode the values: space `%20`, line break `%0A`, `&` `%26`, `#` `%23`, 
 - [niimbot-web-bluetooth](https://github.com/iscarelli/niimbot-web-bluetooth) 2.7.0 by iscarelli, MIT license
 - [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4 by Kazuhiko Arase, MIT license
 - [PDF.js](https://github.com/mozilla/pdf.js) 4.10.38 by Mozilla, Apache 2.0 license (LICENSE-pdfjs.txt)
+- P21 command set documented by [nelko-p21-print](https://github.com/merlinschumacher/nelko-p21-print); the code here is independent

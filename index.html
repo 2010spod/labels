@@ -26,7 +26,7 @@ button,.btn{font:inherit;font-weight:600;min-height:48px;border-radius:12px;bord
 #msg.bad{color:var(--bad)}#msg.good{color:var(--good)}
 label,legend{display:block;font-weight:600;margin:20px 0 6px;padding:0}
 small{color:var(--soft);font-size:15px;font-weight:400}
-textarea,input[type=text]{width:100%;font:inherit;padding:11px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--box);color:var(--ink)}
+textarea,select,input[type=text]{width:100%;font:inherit;padding:11px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--box);color:var(--ink)}
 textarea{min-height:116px;resize:vertical}
 fieldset{border:0;margin:22px 0 0;padding:0}legend{margin-top:0}details fieldset{margin-top:8px}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
@@ -41,14 +41,14 @@ details{margin-top:24px;border-top:1.5px solid var(--line);padding-top:6px}summa
 summary::before{content:"+";width:1.3em;font-size:20px}details[open]>summary::before{content:"\2212"}
 #recent button{width:100%;justify-content:flex-start;margin-top:8px;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:var(--box);padding:10px;border-radius:12px;max-height:280px;overflow:auto}
-#pr{margin:0 0 14px}#pr span{background:#ffffff1f;border-color:#ffffff8c;color:#fff;font-size:16px}#pr input:checked+span{background:#fff;color:#12307f;border-color:#fff}
+#pr{margin:0 0 14px}#pr i{font-style:normal;font-weight:400;font-size:14px}#pr span{flex-direction:column;line-height:1.25;padding:5px 0;background:#ffffff1f;border-color:#ffffff8c;color:#fff;font-size:16px}#pr input:checked+span{background:#fff;color:#12307f;border-color:#fff}
 a{color:var(--link)}[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="top"><div class="in">
 <h1>Label printer</h1>
-<div class="seg" id="pr" role="radiogroup" aria-label="Printer"><label><input type="radio" name="r" value="b2" checked><span>B2 · 50 × 30 mm</span></label><label><input type="radio" name="r" value="rp425"><span>RP425 · 4 × 6 in</span></label></div>
+<div class="seg" id="pr" role="radiogroup" aria-label="Printer"><label><input type="radio" name="r" value="b2" checked><span>B2<i>50 × 30 mm</i></span></label><label><input type="radio" name="r" value="p21"><span>P21<i id="ps21">14 × 40 mm</i></span></label><label><input type="radio" name="r" value="rp425"><span>RP425<i>4 × 6 in</i></span></label></div>
 <canvas id="c" width="576" height="354" role="img" aria-label="Label preview"></canvas>
 </div></div>
 <main>
@@ -66,6 +66,7 @@ a{color:var(--link)}[hidden]{display:none!important}
 <fieldset><legend>Copies</legend><div class="step"><button id="less" aria-label="One fewer copy">−</button><output id="n">1</output><button id="more" aria-label="One more copy">+</button></div></fieldset>
 
 <fieldset><legend>Alignment</legend><div class="seg" id="al"><label><input type="radio" name="a" value="c" checked><span>Center</span></label><label><input type="radio" name="a" value="l"><span>Left</span></label></div></fieldset>
+<fieldset id="sz" hidden><label for="s" style="margin-top:0">Label roll <small>The page checks this against the roll in the printer</small></label><select id="s"></select></fieldset>
 <fieldset id="or" hidden><legend>Shape</legend><div class="seg" id="os"><label><input type="radio" name="o" value="t" checked><span>Tall</span></label><label><input type="radio" name="o" value="w"><span>Wide</span></label></div></fieldset>
 <label class="chk"><input type="checkbox" id="b">Border</label>
 
@@ -85,7 +86,7 @@ a{color:var(--link)}[hidden]{display:none!important}
 <details><summary>Printer settings</summary>
 <fieldset><legend>Darkness</legend><div class="seg" id="dk"></div></fieldset>
 <label class="chk"><input type="checkbox" id="all">Show every Bluetooth device <small>if yours isn't listed</small></label>
-<div id="rps" hidden><label class="chk"><input type="checkbox" id="fl">Print upside down</label><label class="chk"><input type="checkbox" id="pl">Plain format <small>slower; try it if labels come out blank</small></label><label class="chk"><input type="checkbox" id="sl">Send slowly <small>if labels come out garbled</small></label></div>
+<div id="rps" hidden><label class="chk"><input type="checkbox" id="fl">Print upside down</label><label class="chk"><input type="checkbox" id="pl">Plain format <small>slower; try it if labels come out blank</small></label></div><label class="chk" id="slw"><input type="checkbox" id="sl">Send slowly <small>if labels come out garbled</small></label>
 <p><button id="off">Disconnect printer</button></p>
 </details>
 
@@ -3963,12 +3964,15 @@ const $=i=>document.getElementById(i);
 // w x h in printed dots. B2 values come from registry.json of niimbot-web-bluetooth (measured on real hardware there).
 const P={
   b2:{name:"B2",w:576,h:354,dpi:300,pad:24,cap:190,wrap:48,bar:76},
-  rp425:{name:"RP425",w:812,h:1218,dpi:203,pad:34,cap:300,wrap:64,bar:170}
+  rp425:{name:"RP425",w:812,h:1218,dpi:203,pad:34,cap:300,wrap:64,bar:170},
+  // P21: the print head is 96 dots (12 mm) across whatever the roll; the length follows the label.
+  p21:{name:"P21",w:96,h:320,dpi:203,pad:18,cap:90,wrap:30,bar:44}
 };
+const SIZES=["14x40","14x30","14x50","14x75","15x30","15x50","12x40"], show_=s=>s.replace("x"," × ")+" mm";
 const MODEL={task:"v4",density:3,label_type:1,speed:1,name_prefixes:["B2"]};
 const C128=["11011001100","11001101100","11001100110","10010011000","10010001100","10001001100","10011001000","10011000100","10001100100","11001001000","11001000100","11000100100","10110011100","10011011100","10011001110","10111001100","10011101100","10011100110","11001110010","11001011100","11001001110","11011100100","11001110100","11101101110","11101001100","11100101100","11100100110","11101100100","11100110100","11100110010","11011011000","11011000110","11000110110","10100011000","10001011000","10001000110","10110001000","10001101000","10001100010","11010001000","11000101000","11000100010","10110111000","10110001110","10001101110","10111011000","10111000110","10001110110","11101110110","11010001110","11000101110","11011101000","11011100010","11011101110","11101011000","11101000110","11100010110","11101101000","11101100010","11100011010","11101111010","11001000010","11110001010","10100110000","10100001100","10010110000","10010000110","10000101100","10000100110","10110010000","10110000100","10011010000","10011000010","10000110100","10000110010","11000010010","11001010000","11110111010","11000010100","10001111010","10100111100","10010111100","10010011110","10111100100","10011110100","10011110010","11110100100","11110010100","11110010010","11011011110","11011110110","11110110110","10101111000","10100011110","10001011110","10111101000","10111100010","11110101000","11110100010","10111011110","10111101110","11101011110","11110101110","11010000100","11010010000","11010011100"];
 const cv=$("c"), cx=cv.getContext("2d",{willReadFrequently:true});
-const NEW=()=>({r:"b2",o:"t",t:"",a:"c",b:0,q:"",k:"",n:1,d:3});
+const NEW=()=>({r:"b2",o:"t",s:"14x40",t:"",a:"c",b:0,q:"",k:"",n:1,d:3});
 const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
 let S=NEW(), pic=null, doc=null, page=1, half="a", busy=false, warn="", W=576, H=354;
 
@@ -3978,6 +3982,7 @@ function readLink(h){
   const p=new URLSearchParams(h.replace(/^[^#]*#/,"")), r=NEW();
   if(!["t","q","k"].some(x=>p.get(x))) return null;
   if(/^rp/i.test(p.get("p")||"")){r.r="rp425";if(p.get("o")==="w")r.o="w"}
+  if(/^p2/i.test(p.get("p")||"")){r.r="p21";if(/^\d\dx\d{2,3}$/.test(p.get("s")||""))r.s=p.get("s")}
   r.t=(p.get("t")||"").replace(/\r/g,"").split(/\n|\|/).join("\n").slice(0,1500);
   r.a=p.get("a")==="l"?"l":"c"; r.b=p.get("b")==="1"?1:0;
   r.q=(p.get("q")||"").slice(0,400); r.k=(p.get("k")||"").slice(0,40);
@@ -3987,6 +3992,7 @@ function lim(v,a,b,d){v=parseInt(v,10);return isNaN(v)?d:Math.min(b,Math.max(a,v
 function link(){
   const e=encodeURIComponent, o=[];
   if(S.r==="rp425"){o.push("p=rp425");if(S.o==="w")o.push("o=w")}
+  if(S.r==="p21"){o.push("p=p21");if(S.s!=="14x40")o.push("s="+S.s)}
   if(S.t)o.push("t="+e(S.t)); if(S.a==="l")o.push("a=l"); if(S.b)o.push("b=1");
   if(S.q)o.push("q="+e(S.q)); if(S.k)o.push("k="+e(S.k)); if(S.n>1)o.push("n="+S.n); if(S.d!==3)o.push("d="+S.d);
   return location.href.split("#")[0]+(S.t||S.q||S.k?"#"+o.join("&"):"");
@@ -4015,7 +4021,7 @@ function layout(rows,w,h){
   const one=(base,wr)=>{           // returns placed lines, or null when they don't fit
     let y=0,min=1e9;const L=[];
     for(const r of rows){
-      if(r.rule){const g=Math.round(P[S.r].dpi*.075);L.push({rule:1,h:g});y+=g;continue}
+      if(r.rule){const g=S.r==="p21"?8:Math.round(P[S.r].dpi*.075);L.push({rule:1,h:g});y+=g;continue}
       let px=base*r.m, parts=[r.s];
       if(wr) parts=wrap(r.s,px,w);
       const big=Math.max(...parts.map(p=>wide(p,px)));
@@ -4034,7 +4040,7 @@ function qrDraw(txt,x,y,size){
   qrcode.stringToBytes=qrcode.stringToBytesFuncs["UTF-8"];
   const q=qrcode(0,"M");q.addData(txt);q.make();
   const n=q.getModuleCount(),m=Math.floor(size/n);
-  if(m<3) warn="That QR code has too much in it for this label size.";
+  if(m<(P[S.r].dpi>250?3:2)) warn="That QR code has too much in it for this label size.";
   const px=Math.max(1,m),o=Math.floor((size-px*n)/2);
   for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))cx.fillRect(x+o+c*px,y+o+r*px,px,px);
 }
@@ -4047,19 +4053,22 @@ function barBits(s){
   c.push(sum%103);return c.map(i=>C128[i]).join("")+"1100011101011";
 }
 async function draw(){
-  const pr=P[S.r], wide_=S.r==="rp425"&&S.o==="w"&&!pic&&!doc;
+  P.p21.h=Math.min(1200,Math.round(+S.s.split("x")[1]*203/25.4));
+  const pr=P[S.r], tag=S.r==="p21", wide_=tag||S.r==="rp425"&&S.o==="w"&&!pic&&!doc;
   W=wide_?pr.h:pr.w;H=wide_?pr.w:pr.h;
   if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+  cv.style.width=tag?"100%":"";
   warn="";cx.setTransform(1,0,0,1,0,0);cx.fillStyle="#fff";cx.fillRect(0,0,W,H);cx.fillStyle="#000";cx.textBaseline="alphabetic";
   if(doc)return drawPdf();
   if(pic){drawPic();bw($("ph").checked);return done()}
-  const D=pr.dpi, g=Math.round(D*.065), tall=H>W;
+  const D=pr.dpi, g=tag?6:Math.round(D*.065), tall=H>W;
   let pad=pr.pad;
-  if(S.b){const e=Math.round(D*.042)+.5,lw=Math.round(D*.017);cx.lineWidth=lw;cx.strokeStyle="#000";cx.beginPath();cx.roundRect?cx.roundRect(e,e,W-2*e,H-2*e,D*.055):cx.rect(e,e,W-2*e,H-2*e);cx.stroke();pad=Math.round(pad+D*.034)}
-  let x=pad,y=pad-4,w=W-2*pad,h=H-2*(pad-4);
+  if(S.b){const e=tag?2.5:Math.round(D*.042)+.5,lw=Math.round(D*.017);cx.lineWidth=lw;cx.strokeStyle="#000";cx.beginPath();cx.roundRect?cx.roundRect(e,e,W-2*e,H-2*e,D*.055):cx.rect(e,e,W-2*e,H-2*e);cx.stroke();pad=Math.round(pad+D*.034)}
+  const py=tag?(S.b?9:4):pad-4;
+  let x=pad,y=py,w=W-2*pad,h=H-2*py;
   const rows=parse(S.t),has=rows.some(r=>r.s||r.rule);
   if(S.k){
-    const bits=barBits(S.k), f=Math.round(Math.max(32,D*.107)), bh=has||S.q?pr.bar:Math.round(pr.bar*2.2);
+    const bits=barBits(S.k), f=tag?(has||S.q?0:18):Math.round(Math.max(32,D*.107)), bh=has||S.q?pr.bar:tag?h-24:Math.round(pr.bar*2.2);
     if(!bits) warn="Barcodes can only use plain letters, numbers and symbols.";
     else{
       const m=Math.min(S.r==="b2"?4:5,Math.floor(w/bits.length)), bw_=m*bits.length, bx=Math.floor(x+(w-bw_)/2);
@@ -4067,14 +4076,14 @@ async function draw(){
       else{
         const top=Math.round(has||S.q?y+h-bh-f-6:y+(h-bh-f-6)/2);
         for(let i=0;i<bits.length;i++)if(bits[i]==="1")cx.fillRect(bx+i*m,top,m,bh);
-        font(f);cx.textAlign="center";cx.fillText(S.k,W/2,top+bh+f,w);
+        if(f){font(f);cx.textAlign="center";cx.fillText(S.k,W/2,top+bh+f,w)}
         if(m<(D>250?3:2))warn="This barcode is tight. Test that it scans.";
         h-=bh+f+g;
       }
     }
   }
   if(S.q){
-    const z=Math.floor(tall?Math.min(w*(has?.72:.9),has?h*.45:h):Math.min(h,has?w*(S.r==="b2"?.5:.36):w));
+    const z=Math.floor(tall?Math.min(w*(has?.72:.9),has?h*.45:h):Math.min(h,has?w*(S.r==="rp425"?.36:.5):w));
     const qx=tall||!has?x+(w-z)/2:x+w-z, qy=tall&&has?y+h-z:y+(h-z)/2;
     try{qrDraw(S.q,Math.round(qx),Math.round(qy),z)}catch(e){warn="That's too much text for a QR code."}
     if(has){if(tall)h-=z+g*2;else w-=z+g}
@@ -4152,7 +4161,7 @@ function say(m,c){$("msg").textContent=m;$("msg").className=c||""}
 function show(){
   $("t").value=S.t;$("q").value=S.q;$("k").value=S.k;$("b").checked=!!S.b;$("n").textContent=S.n;
   for(const [n,v] of [["r",S.r],["o",S.o],["h",half]])document.querySelector(`[name=${n}][value=${v}]`).checked=true;
-  const rp=S.r==="rp425";$("or").hidden=!rp||!!pic||!!doc;$("rps").hidden=!rp;$("file").hidden=!pic&&!doc;$("pgs").hidden=!doc||doc.numPages<2;$("pg").textContent=page;
+  const rp=S.r==="rp425";$("or").hidden=!rp||!!pic||!!doc;$("sz").hidden=S.r!=="p21";sizes();$("rps").hidden=!rp;$("slw").hidden=S.r==="b2";$("file").hidden=!pic&&!doc;$("pgs").hidden=!doc||doc.numPages<2;$("pg").textContent=page;
   document.querySelector(`[name=a][value=${S.a}]`).checked=true;document.querySelector(`[name=d][value="${S.d}"]`).checked=true;
   if(S.q||S.k)$("more-d").open=true;draw();
 }
@@ -4166,6 +4175,11 @@ $("dk").onchange=e=>{S.d=+e.target.value;done()};
 $("less").onclick=()=>{S.n=Math.max(1,S.n-1);$("n").textContent=S.n;done()};
 $("more").onclick=()=>{S.n=Math.min(20,S.n+1);$("n").textContent=S.n;done()};
 $("pr").onchange=e=>{S.r=e.target.value;store("labels.printer",S.r);show()};
+function sizes(){
+  if(!SIZES.includes(S.s))SIZES.push(S.s);
+  $("s").innerHTML=SIZES.map(x=>`<option value="${x}">${show_(x)}</option>`).join("");$("s").value=S.s;$("ps21").textContent=show_(S.s);
+}
+$("s").onchange=e=>{S.s=e.target.value;store("labels.p21",S.s);show()};
 $("os").onchange=e=>{S.o=e.target.value;draw()};
 $("ps").onchange=e=>{half=e.target.value;draw()};
 $("pless").onclick=()=>{page=Math.max(1,page-1);show()};
@@ -4188,7 +4202,7 @@ $("paste").oninput=e=>{const r=readLink(e.target.value);if(r){nofile();S=r;show(
 async function copy(txt,ok){try{await navigator.clipboard.writeText(txt);say(ok,"good")}catch(e){prompt("Copy this:",txt)}}
 $("copy").onclick=()=>copy(link(),"Link copied. Paste it into Bluefy's address bar.");
 $("cplog").onclick=()=>copy($("log").textContent,"Log copied.");
-$("off").onclick=async()=>{await Niimbot.disconnect();RP.off();say("Printer disconnected.")};
+$("off").onclick=async()=>{await Niimbot.disconnect();RP.off();P21.off();say("Printer disconnected.")};
 
 /* ---------- recent labels, this browser only ---------- */
 const KEY="labels.recent.v1";
@@ -4196,7 +4210,7 @@ const old=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){ret
 function keep(){if(pic||doc)return;try{const j=JSON.stringify(S);localStorage.setItem(KEY,JSON.stringify([S,...old().filter(o=>JSON.stringify(o)!==j)].slice(0,12)))}catch(e){}recent()}
 function recent(){
   const l=old();$("rec-d").hidden=!l.length;$("recent").textContent="";
-  for(const o of l){const b=document.createElement("button");b.textContent=(o.r==="rp425"?"4 × 6: ":"")+(o.t||o.q||o.k).replace(/^!+\s*/gm,"").replace(/\n/g," · ");b.onclick=()=>{nofile();S={...NEW(),...o};show();scrollTo(0,0)};$("recent").append(b)}
+  for(const o of l){const b=document.createElement("button");b.textContent=(o.r==="rp425"?"4 × 6: ":o.r==="p21"?"P21: ":"")+(o.t||o.q||o.k).replace(/^!+\s*/gm,"").replace(/\n/g," · ");b.onclick=()=>{nofile();S={...NEW(),...o};show();scrollTo(0,0)};$("recent").append(b)}
 }
 $("clear").onclick=()=>{try{localStorage.removeItem(KEY)}catch(e){}recent()};
 
@@ -4278,6 +4292,70 @@ const RP=(()=>{
   return{print,off};
 })();
 
+/* Nelko P21: TSPL text commands over Bluetooth LE service FF00 (FF02 in, FF01 answers).
+   Written from the protocol notes at github.com/merlinschumacher/nelko-p21-print. */
+const P21=(()=>{
+  const U=x=>`0000${x}-0000-1000-8000-00805f9b34fb`, nap=ms=>new Promise(r=>setTimeout(r,ms)), txt=s=>new TextEncoder().encode(s);
+  const BAD={1:"The P21's lid is open. Close it, then tap Print again.",3:"The P21 reports a paper problem. Reseat the roll, then tap Print again.",4:"The P21 has no labels loaded, or the roll needs reseating.",36:"The P21 is out of labels.",48:"The P21's battery is low. Charge it, then tap Print again.",128:"The P21 is too hot. Let it cool for a few minutes.",144:"The P21 has no power. Charge it, then tap Print again."};
+  const hex=a=>[...a].map(b=>b.toString(16).padStart(2,"0")).join(" ");
+  let dev=null, tx=null, heard=null;
+  async function open(all){
+    if(tx&&dev&&dev.gatt.connected)return;
+    tx=null;
+    const optionalServices=[U("ff00")];
+    dev=await navigator.bluetooth.requestDevice(all?{acceptAllDevices:true,optionalServices}:{filters:["P21","P22","Nelko","NELKO"].map(namePrefix=>({namePrefix})),optionalServices});
+    console.log("P21 device: "+dev.name);
+    const mine=dev;dev.addEventListener("gattserverdisconnected",()=>{if(dev===mine)tx=null;console.log("P21 disconnected")});
+    const g=await dev.gatt.connect();
+    let s;try{s=await g.getPrimaryService(U("ff00"))}catch(e){console.log("P21 no ff00: "+(e&&e.message));off();throw new Error("RP: I connected, but that device doesn't look like the P21. Tap Print and choose another.")}
+    const rx=await s.getCharacteristic(U("ff01"));
+    rx.addEventListener("characteristicvaluechanged",e=>{const v=e.target.value,a=new Uint8Array(v.buffer,v.byteOffset,v.byteLength).slice();console.log("P21 says "+hex(a));if(heard)heard(a)});
+    await rx.startNotifications();
+    tx=await s.getCharacteristic(U("ff02"));await nap(150);
+  }
+  // 20 bytes at a time with a short gap is the rate the notes report as printing reliably without flow control.
+  async function send(a,gap){
+    for(let i=0;i<a.length;i+=20){
+      const p=a.slice(i,i+20);
+      if(tx.writeValueWithoutResponse)await tx.writeValueWithoutResponse(p);else await tx.writeValue(p);
+      await nap(gap);
+    }
+  }
+  function ask(cmd,ms=1200){
+    return new Promise(async(res,rej)=>{
+      const t=setTimeout(()=>{heard=null;res(null)},ms);
+      heard=a=>{clearTimeout(t);heard=null;res(a)};
+      try{await send(new Uint8Array(cmd),5)}catch(e){clearTimeout(t);heard=null;rej(e)}
+    });
+  }
+  const status=async()=>{const a=await ask([27,33,63]);return a&&a.length?a[0]:null};
+  async function print(b,o,say){
+    say("Choose your printer if asked. Connecting…");
+    await open(o.all);
+    say("Checking the printer…");
+    const roll=await ask([27,33,111]);           // the tag inside the roll: byte 11 = length, 13 = width, in mm
+    if(roll&&roll.length>=14&&roll[11]>=10&&roll[13]>=8){
+      const real=roll[13]+"x"+roll[11];
+      if(real!==o.size)return{size:real};
+    }
+    const st=await status();if(BAD[st])throw new Error("RP: "+BAD[st]);
+    const [mmw,mml]=o.size.split("x"), dots=b.data.map(v=>~v&255);     // this printer uses 0 for black
+    const head=txt(`SIZE ${mmw} mm,${mml} mm\r\nGAP 5 mm,0 mm\r\nDIRECTION 1,1\r\nDENSITY ${[3,6,10,13,15][o.dark-1]}\r\nCLS\r\nBITMAP 0,0,${b.bpr},${b.h},1,`), tail=txt(`\r\nPRINT ${o.copies}\r\n`);
+    const all=new Uint8Array(head.length+dots.length+tail.length);all.set(head);all.set(dots,head.length);all.set(tail,head.length+dots.length);
+    say("Sending the label…");await send(all,o.slow?30:12);
+    console.log("P21 sent "+all.length+" bytes");
+    say("Printing…");
+    for(let i=0,calm=0;i<20+o.copies*4;i++){     // wait until it reports ready twice, so a jam or an empty roll is noticed
+      await nap(700);const s=await status();
+      if(BAD[s])throw new Error("RP: "+BAD[s]);
+      calm=s===0||s===null?calm+1:0;if(calm>1)break;
+    }
+    return{};
+  }
+  function off(){try{if(dev&&dev.gatt.connected)dev.gatt.disconnect()}catch(e){}tx=dev=null}
+  return{print,off};
+})();
+
 const words=s=>/connecting/.test(s)?"Choose your printer if asked. Connecting…":/configuring/.test(s)?"Getting the printer ready…":/sending/.test(s)?"Sending the label…":/printing/.test(s)?"Printing…":"";
 function explain(e){
   const m=String(e&&e.message||e);
@@ -4295,6 +4373,12 @@ $("print").onclick=async()=>{
   const model={...MODEL,name_prefixes:$("all").checked?[]:MODEL.name_prefixes};
   try{
     // The driver must be called straight from the tap, or the browser won't show its printer list.
+    if(S.r==="p21"){
+      const sent=await P21.print(bits(),{size:S.s,copies:n,dark:S.d,all:$("all").checked,slow:$("sl").checked},say);
+      if(sent.size){S.s=sent.size;store("labels.p21",S.s);show();say("The roll in the P21 is "+show_(S.s)+", so I changed the size. Check the label, then tap Print again.","bad")}
+      else{keep();say(n>1?n+" labels printed.":"Label printed.","good")}
+      busy=false;$("print").disabled=false;return;
+    }
     if(S.r==="rp425"){
       await RP.print(bits(),{copies:n,dark:S.d,all:$("all").checked,flip:$("fl").checked,plain:$("pl").checked,slow:$("sl").checked},say);
       keep();say((n>1?n+" labels":"Label")+" sent. The RP425 doesn't report back, so check the paper.","good");
@@ -4302,7 +4386,7 @@ $("print").onclick=async()=>{
     }
     await Niimbot.printImage(cv.toDataURL("image/png"),{model,size:{w_px:P.b2.w,h_px:P.b2.h,dpi:300},copies:n,density:S.d,onProgress:s=>{const w=words(s);if(w)say(w)}});
     keep();say(n>1?n+" labels printed.":"Label printed.","good");
-  }catch(e){console.log("ERROR "+(e&&e.name)+": "+(e&&e.message||e));if(/dropped|connection/i.test(explain(e)))S.r==="rp425"?RP.off():await Niimbot.disconnect();say(explain(e),"bad")}
+  }catch(e){console.log("ERROR "+(e&&e.name)+": "+(e&&e.message||e));if(/dropped|connection/i.test(explain(e)))S.r==="rp425"?RP.off():S.r==="p21"?P21.off():await Niimbot.disconnect();say(explain(e),"bad")}
   busy=false;$("print").disabled=false;
 };
 
@@ -4310,8 +4394,8 @@ $("print").onclick=async()=>{
 const bt=!!navigator.bluetooth, apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 $("bt").hidden=!bt;$("nobt").hidden=bt;
 if(!bt&&!apple){$("bluefy").hidden=true;$("nobt").querySelector("small").textContent="This browser can't use Bluetooth printers. Use Chrome or Edge on a computer, or Bluefy on an iPhone or iPad.";}
-console.log("Label page 2.0, Bluetooth "+(bt?"available":"not available")+", "+navigator.userAgent);
-const load=()=>{const r=readLink(location.hash);if(r){nofile();S=r}else if(!S.t&&!S.q&&!S.k){S.t="!Your label\nType below to change it";if(store("labels.printer")==="rp425")S.r="rp425"}show()};
+console.log("Label page 3.0, Bluetooth "+(bt?"available":"not available")+", "+navigator.userAgent);
+const load=()=>{const r=readLink(location.hash);if(r){nofile();S=r}else if(!S.t&&!S.q&&!S.k){S.t="!Your label\nType below to change it";const l=store("labels.printer");if(P[l])S.r=l;if(store("labels.p21"))S.s=store("labels.p21")}show()};
 addEventListener("hashchange",load);recent();load();
 }
 </script>
